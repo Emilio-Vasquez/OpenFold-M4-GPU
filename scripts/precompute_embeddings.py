@@ -77,8 +77,8 @@ class EmbeddingGenerator:
             self.model, self.alphabet = torch.hub.load(self.use_local_esm, "esm1b_t33_650M_UR50S", source='local')
         else:
             self.model, self.alphabet = torch.hub.load("facebookresearch/esm:main", "esm1b_t33_650M_UR50S")
-        if torch.cuda.is_available() and not self.nogpu:
-            self.model = self.model.to(device="cuda")
+        if torch.backends.mps.is_available() and not self.nogpu:
+            self.model = self.model.to(device="mps")
 
     def parse_sequences(self, fasta_dir, output_dir):
         labels = []
@@ -122,8 +122,8 @@ class EmbeddingGenerator:
         with torch.no_grad():
             for batch_idx, (labels, strs, toks) in enumerate(data_loader):
                 logging.info(f"Processing {batch_idx + 1} of {len(batches)} batches ({toks.size(0)} sequences)")
-                if torch.cuda.is_available() and not self.nogpu:
-                    toks = toks.to(device="cuda", non_blocking=True)
+                if torch.backends.mps.is_available() and not self.nogpu:
+                    toks = toks.to(device="mps", non_blocking=True)
                 
                 if self.truncate:
                     toks = toks[:1022]

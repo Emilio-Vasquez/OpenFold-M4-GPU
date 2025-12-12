@@ -220,9 +220,16 @@ class TestEvoformerStack(unittest.TestCase):
         compare_utils.assert_mean_abs_diff_small(out_gt_msa, out_repro_msa, consts.eps)
         compare_utils.assert_max_abs_diff_small(out_gt_pair, out_repro_pair, consts.eps)
 
+def get_test_device():
+    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return torch.device("mps")
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    return torch.device("cpu")
 
 class TestExtraMSAStack(unittest.TestCase):
     def test_shape(self):
+        device = get_test_device()
         batch_size = 2
         s_t = 23
         n_res = 5
@@ -261,10 +268,10 @@ class TestExtraMSAStack(unittest.TestCase):
             ckpt=False,
             inf=inf,
             eps=eps,
-        ).eval().cuda()
+        ).eval().to(device)
 
-        m = torch.rand((batch_size, s_t, n_res, c_m), device="cuda")
-        z = torch.rand((batch_size, n_res, n_res, c_z), device="cuda")
+        m = torch.rand((batch_size, s_t, n_res, c_m), device="mps")
+        z = torch.rand((batch_size, n_res, n_res, c_z), device="mps")
         msa_mask = torch.randint(
             0,
             2,
@@ -273,7 +280,7 @@ class TestExtraMSAStack(unittest.TestCase):
                 s_t,
                 n_res,
             ),
-            device="cuda",
+            device="mps",
         ).float()
         pair_mask = torch.randint(
             0,
@@ -283,7 +290,7 @@ class TestExtraMSAStack(unittest.TestCase):
                 n_res,
                 n_res,
             ),
-            device="cuda",
+            device="mps",
         ).float()
 
         shape_z_before = z.shape

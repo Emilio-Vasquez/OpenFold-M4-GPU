@@ -24,24 +24,33 @@ from logging import getLogger
 from pathlib import Path
 from types import MethodType
 from typing import Any, Dict, List, Sequence, Tuple, Union
-
-import cuda.cudart as cudart
-import tensorrt as trt
 import torch
-from polygraphy.backend.common import bytes_from_path
-from polygraphy.backend.onnx.loader import fold_constants, onnx_from_path, save_onnx
-from polygraphy.backend.trt import (
-    CreateConfig,
-    Profile,
-    engine_bytes_from_network,
-    engine_from_bytes,
-    network_from_onnx_path,
-)
-from polygraphy.logger import G_LOGGER
+
+import sys
+
+try:
+    import cuda.cudart as cudart
+    import tensorrt as trt
+    from polygraphy.backend.common import bytes_from_path
+    from polygraphy.backend.onnx.loader import fold_constants, onnx_from_path, save_onnx
+    from polygraphy.backend.trt import (
+        CreateConfig, Profile,
+        engine_bytes_from_network, engine_from_bytes, network_from_onnx_path,
+    )
+    from polygraphy.logger import G_LOGGER
+except Exception as e:
+    cudart = None
+    trt = None
+    bytes_from_path = None
+    fold_constants = onnx_from_path = save_onnx = None
+    CreateConfig = Profile = engine_bytes_from_network = engine_from_bytes = network_from_onnx_path = None
+    G_LOGGER = None
+    _TRT_IMPORT_ERROR = e
 
 lock_sm = threading.Lock()
-G_LOGGER.module_severity = G_LOGGER.VERBOSE
-G_LOGGER.use_python_logging_system = True
+if G_LOGGER is not None:
+    G_LOGGER.module_severity = G_LOGGER.VERBOSE
+    G_LOGGER.use_python_logging_system = True
 
 
 def trt_to_torch_dtype_dict():
@@ -131,6 +140,8 @@ class TRTEngine:
     """
 
     def __init__(self, plan_path, logger=None):
+        if trt is None or cudart is None:
+            raise RuntimeError(f"TensorRT unavailable: {_TRT_IMPORT_ERROR}")
         """
         Loads serialized engine, creates execution context and activates it
         Args:
@@ -296,7 +307,10 @@ def make_tensor(d):
     """
     Creates a new tensor from d, returns d if d is already a tensor
     """
-    return d if isinstance(d, torch.Tensor) else torch.tensor(d).cuda()
+    if isinstance(d, torch.Tensor):
+        return d
+    device = device or torch.device("cuda")
+    return torch.tensor(d, device=device)
 
 
 def unroll_input(input_names, input_example):
@@ -806,6 +820,23 @@ def trt_compile(
       Always returns same model passed in as argument. This is for ease of use in configs.
     """
 
+    logger = logger or getLogger("trt_compile")
+
+    # TensorRT is NVIDIA/CUDA-only
+    if sys.platform == "darwin":
+        logger.warning("TensorRT is not supported on macOS; trt_compile() has no effect.")
+        return model
+
+    if not torch.cuda.is_available():
+        logger.warning("CUDA is not available; trt_compile() has no effect.")
+        return model
+
+    if trt is None or cudart is None or G_LOGGER is None:
+        logger.warning(
+            f"TensorRT/polygraphy not available; trt_compile() has no effect. ({_TRT_IMPORT_ERROR})"
+        )
+        return model
+
     default_args: Dict[str, Any] = {
         "method": "onnx",
         "precision": "bf16",
@@ -814,49 +845,40 @@ def trt_compile(
             "precision_constraints": "prefer",
         },
     }
-
     default_args.update(args or {})
     args = default_args
 
-    if torch.cuda.is_available():
-        # if "path" filename point to existing file (e.g. checkpoint)
-        # it's also treated as dependency
-        if os.path.exists(base_path):
-            timestamp = int(os.path.getmtime(base_path))
-            if "timestamp" in args:
-                timestamp = max(int(args["timestamp"]), timestamp)
-            args["timestamp"] = timestamp
+    # Treat existing base_path file as a dependency for rebuilding
+    if os.path.exists(base_path):
+        timestamp = int(os.path.getmtime(base_path))
+        if "timestamp" in args:
+            timestamp = max(int(args["timestamp"]), timestamp)
+        args["timestamp"] = timestamp
 
-        def wrap(model, path):
-            if not hasattr(model, "_trt_compiler"):
-                model.orig_forward = model.forward
-                wrapper = TrtCompiler(model, path + ".plan", logger=logger, **args)
-                model._trt_compiler = wrapper
-                model.forward = MethodType(trt_forward, model)
+    def wrap(mod, path):
+        if not hasattr(mod, "_trt_compiler"):
+            mod.orig_forward = mod.forward
+            wrapper = TrtCompiler(mod, path + ".plan", logger=logger, **args)
+            mod._trt_compiler = wrapper
+            mod.forward = MethodType(trt_forward, mod)
 
-        def find_sub(parent, submodule):
-            idx = submodule.find(".")
-            # if there is "." in name, call recursively
-            if idx != -1:
-                parent_name = submodule[:idx]
-                parent = getattr(parent, parent_name)
-                submodule = submodule[idx + 1 :]
-                return find_sub(parent, submodule)
-            return parent, submodule
+    def find_sub(parent, subname):
+        idx = subname.find(".")
+        if idx != -1:
+            parent_name = subname[:idx]
+            parent = getattr(parent, parent_name)
+            subname = subname[idx + 1 :]
+            return find_sub(parent, subname)
+        return parent, subname
 
-        if submodule is not None:
-            if isinstance(submodule, str):
-                submodule = [submodule]
-            for s in submodule:
-                parent, sub = find_sub(model, s)
-                wrap(getattr(parent, sub), base_path + "." + s)
-        else:
-            wrap(model, base_path)
+    if submodule is not None:
+        if isinstance(submodule, str):
+            submodule = [submodule]
+        for s in submodule:
+            parent, sub = find_sub(model, s)
+            wrap(getattr(parent, sub), base_path + "." + s)
     else:
-        logger = logger or getLogger("trt_compile")
-        logger.warning(
-            "TensorRT and/or polygraphy packages are not available! trt_compile() has no effect."
-        )
+        wrap(model, base_path)
 
     return model
 

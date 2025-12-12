@@ -164,7 +164,7 @@ if __name__ == "__main__":
             "params_" + args.config_preset + ".npz"
         )
 
-    if(args.model_device == "cpu" and torch.cuda.is_available()):
+    if(args.model_device == "cpu" and torch.backends.mps.is_available()):
         logging.warning(
             """The model is being run on CPU. Consider specifying 
             --model_device for better performance"""

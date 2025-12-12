@@ -3,9 +3,7 @@ channels:
   - conda-forge
   - bioconda
   - pytorch
-  - nvidia 
 dependencies:
-  - cuda
   - gcc=12.4
   - python=3.10
   - setuptools=59.5.0

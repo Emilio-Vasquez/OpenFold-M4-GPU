@@ -132,7 +132,7 @@ setup(
         "openfold": ['utils/kernel/csrc/*'],
         "": ["resources/stereo_chemical_props.txt"]
     },
-    ext_modules=modules,
+    ext_modules=[],
     cmdclass={'build_ext': BuildExtension},
     extras_require={
         'cuequivariance': [

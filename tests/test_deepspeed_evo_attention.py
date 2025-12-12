@@ -39,6 +39,7 @@ from tests.data_utils import random_template_feats, random_attention_inputs
 class TestDeepSpeedKernel(unittest.TestCase):
     def compare_attention_types(self, use_flash=False):
         """Compare attention with and without using DeepSpeed Evoformer kernel."""
+        device = compare_utils.get_test_device()
         batch_size = consts.batch_size
         n_seq = 18
         n_res = 20
@@ -54,7 +55,7 @@ class TestDeepSpeedKernel(unittest.TestCase):
 
         a = Attention(
             c_hidden, c_hidden, c_hidden, c_hidden, no_heads
-        ).cuda()
+        ).to(device)
 
         # Change output params init for testing since they are initialized with 'final' init (zeros)
         # Otherwise both will just return zero.
@@ -85,6 +86,7 @@ class TestDeepSpeedKernel(unittest.TestCase):
 
     def test_ds_kernel_vs_attention_backward(self):
         """Compare backward pass for regular attention vs. DeepSpeed Evoformer kernel."""
+        device = compare_utils.get_test_device()
         batch_size = consts.batch_size
         n_seq = 18
         n_res = 20
@@ -101,7 +103,7 @@ class TestDeepSpeedKernel(unittest.TestCase):
 
         attn = Attention(
             c_hidden, c_hidden, c_hidden, c_hidden, no_heads
-        ).cuda()
+        ).to(device)
 
         with torch.no_grad():
             lecun_normal_init_(attn.linear_g.weight)
@@ -115,10 +117,11 @@ class TestDeepSpeedKernel(unittest.TestCase):
             return t
 
         def init_attn():
+            device = compare_utils.get_test_device()
             # Create new attention object with same initial weights
             a_clone = Attention(
                 c_hidden, c_hidden, c_hidden, c_hidden, no_heads
-            ).cuda()
+            ).to(device)
 
             a_clone.load_state_dict(attn.state_dict())
             return a_clone
@@ -173,13 +176,13 @@ class TestDeepSpeedKernel(unittest.TestCase):
         c_z_shape = (consts.c_z,)
 
         activations = {
-            "msa": torch.rand(n_seq, n_res, consts.c_m, device='cuda', dtype=dtype),
-            "pair": torch.rand(n_res, n_res, consts.c_z, device='cuda', dtype=dtype)
+            "msa": torch.rand(n_seq, n_res, consts.c_m, device='mps', dtype=dtype),
+            "pair": torch.rand(n_res, n_res, consts.c_z, device='mps', dtype=dtype)
         }
 
         masks = {
-            "msa": torch.randint(0, 2, (n_seq, n_res), device='cuda', dtype=dtype),
-            "pair": torch.randint(0, 2, (n_res, n_res), device='cuda', dtype=dtype),
+            "msa": torch.randint(0, 2, (n_seq, n_res), device='mps', dtype=dtype),
+            "pair": torch.randint(0, 2, (n_res, n_res), device='mps', dtype=dtype),
         }
 
         with torch.cuda.amp.autocast(dtype=dtype):

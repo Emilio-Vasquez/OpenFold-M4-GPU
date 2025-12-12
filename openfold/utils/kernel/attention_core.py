@@ -17,7 +17,12 @@ from operator import mul
 
 import torch
 
-attn_core_inplace_cuda = importlib.import_module("attn_core_inplace_cuda")
+try:
+    attn_core_inplace_cuda = importlib.import_module("attn_core_inplace_cuda")
+    HAS_ATTN_CORE = True
+except Exception:
+    attn_core_inplace_cuda = None
+    HAS_ATTN_CORE = False
 
 
 SUPPORTED_DTYPES = [torch.float32, torch.bfloat16]
@@ -44,11 +49,18 @@ class AttentionCoreFunction(torch.autograd.Function):
         if(bias_2 is not None):
             attention_logits += bias_2
 
-        attn_core_inplace_cuda.forward_(
-            attention_logits, 
-            reduce(mul, attention_logits.shape[:-1]),
-            attention_logits.shape[-1],
-        )
+        USE_KERNEL = HAS_ATTN_CORE and q.is_cuda
+
+        if USE_KERNEL:
+            attn_core_inplace_cuda.forward_(
+                attention_logits, 
+                reduce(mul, attention_logits.shape[:-1]),
+                attention_logits.shape[-1],
+            )
+        else:
+            attention_logits = torch.softmax(
+                attention_logits, dim=-1
+            )
 
         o = torch.matmul(attention_logits, v) 
 
@@ -68,14 +80,8 @@ class AttentionCoreFunction(torch.autograd.Function):
             grad_output
         )
 
-        attn_core_inplace_cuda.backward_(
-            attention_logits,
-            grad_output.contiguous(),
-            v.contiguous(), # v is implicitly transposed in the kernel
-            reduce(mul, attention_logits.shape[:-1]),
-            attention_logits.shape[-1],
-            grad_output.shape[-1],
-        )
+        if not (HAS_ATTN_CORE and q.is_cuda):
+            raise RuntimeError("AttentionCoreFunction.backward called without CUDA kernel available")
 
         if(ctx.bias_1_shape is not None):
             grad_bias_1 = torch.sum(
@@ -100,4 +106,29 @@ class AttentionCoreFunction(torch.autograd.Function):
 
         return grad_q, grad_k, grad_v, grad_bias_1, grad_bias_2
 
-attention_core = AttentionCoreFunction.apply
+def attention_core_torch(q, k, v, bias_1=None, bias_2=None):
+    if (bias_1 is None and bias_2 is not None):
+        raise ValueError("bias_1 must be specified before bias_2")
+    if (q.dtype not in SUPPORTED_DTYPES):
+        raise ValueError("Unsupported datatype")
+
+    logits = torch.matmul(q, k.transpose(-1, -2))
+
+    if bias_1 is not None:
+        logits = logits + bias_1
+    if bias_2 is not None:
+        logits = logits + bias_2
+
+    probs = torch.softmax(logits, dim=-1)
+    return torch.matmul(probs, v)
+
+
+def attention_core(q, k, v, bias_1=None, bias_2=None):
+    # Only use the custom kernel when:
+    # 1) the extension imported successfully
+    # 2) the input is actually CUDA
+    if HAS_ATTN_CORE and q.is_cuda:
+        return AttentionCoreFunction.apply(q, k, v, bias_1, bias_2)
+
+    # MPS/CPU fallback: pure torch (autograd does backward)
+    return attention_core_torch(q, k, v, bias_1, bias_2)

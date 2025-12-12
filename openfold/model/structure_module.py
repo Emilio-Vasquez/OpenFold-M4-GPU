@@ -44,8 +44,12 @@ from openfold.utils.tensor_utils import (
     flatten_final_dims,
 )
 
-attn_core_inplace_cuda = importlib.import_module("attn_core_inplace_cuda")
-
+try:
+    attn_core_inplace_cuda = importlib.import_module("attn_core_inplace_cuda")
+    HAS_ATTN_CORE = True
+except Exception:
+    attn_core_inplace_cuda = None
+    HAS_ATTN_CORE = False
 
 class AngleResnetBlock(nn.Module):
     def __init__(self, c_hidden):
@@ -432,11 +436,10 @@ class InvariantPointAttention(nn.Module):
         # [*, H, N_res, N_res]
         pt_att = permute_final_dims(pt_att, (2, 0, 1))
 
-        if (inplace_safe):
+        if inplace_safe and HAS_ATTN_CORE and a.is_cuda:
             a += pt_att
             del pt_att
             a += square_mask.unsqueeze(-3)
-            # in-place softmax
             attn_core_inplace_cuda.forward_(
                 a,
                 reduce(mul, a.shape[:-1]),

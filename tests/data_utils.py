@@ -132,11 +132,41 @@ def random_affines_4x4(dim):
 
 def random_attention_inputs(batch_size, n_seq, n, no_heads, c_hidden, inf=1e9,
                             dtype=torch.float32, requires_grad=False):
-    q = torch.rand(batch_size, n_seq, n, c_hidden, dtype=dtype, requires_grad=requires_grad).cuda()
-    kv = torch.rand(batch_size, n_seq, n, c_hidden, dtype=dtype, requires_grad=requires_grad).cuda()
+    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        device = torch.device("mps")
+    elif torch.cuda.is_available():
+        device = torch.device("cuda")
+    else:
+        device = torch.device("cpu")
+    q = torch.rand(
+        batch_size, n_seq, n, c_hidden,
+        dtype=dtype,
+        requires_grad=requires_grad,
+        device=device,
+    )
 
-    mask = torch.randint(0, 2, (batch_size, n_seq, 1, 1, n), dtype=dtype, requires_grad=False).cuda()
-    z_bias = torch.rand(batch_size, 1, no_heads, n, n, dtype=dtype, requires_grad=requires_grad).cuda()
+    kv = torch.rand(
+        batch_size, n_seq, n, c_hidden,
+        dtype=dtype,
+        requires_grad=requires_grad,
+        device=device,
+    )
+
+    mask = torch.randint(
+        0, 2,
+        (batch_size, n_seq, 1, 1, n),
+        dtype=dtype,
+        requires_grad=False,
+        device=device,
+    )
+
+    z_bias = torch.rand(
+        batch_size, 1, no_heads, n, n,
+        dtype=dtype,
+        requires_grad=requires_grad,
+        device=device,
+    )
+
     mask_bias = inf * (mask - 1)
 
     biases = [mask_bias, z_bias]

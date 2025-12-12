@@ -34,7 +34,23 @@ from pytorch_lightning.utilities.deepspeed import (
     convert_zero_checkpoint_to_fp32_state_dict
 )
 
-from .tensorrt_utils import instrument_with_trt_compile
+import sys
+
+instrument_with_trt_compile = None
+
+def maybe_enable_trt(config):
+    global instrument_with_trt_compile
+    if getattr(config, "trt", None) is None or config.trt.mode is None:
+        return None
+
+    # guard macOS
+    if sys.platform == "darwin":
+        raise RuntimeError("TensorRT is not supported on macOS.")
+
+    # import only if actually needed
+    from openfold.utils.tensorrt_utils import instrument_with_trt_compile
+    return instrument_with_trt_compile
+
 from .precision_utils import wrap_for_precision
 
 logging.basicConfig()
@@ -68,12 +84,13 @@ def make_output_directory(output_dir, model_name, multiple_model_mode):
 
 
 def _accelerate(model, config):
-    if config.trt.mode is not None:
-        instrument_with_trt_compile(model, config)
+    trt_instrument = maybe_enable_trt(config)
+    if trt_instrument is not None:
+        trt_instrument(model, config)
+
     if config.precision is not None and config.precision in ['bf16', 'fp16']:
         model.evoformer = wrap_for_precision(model.evoformer, config.precision)
         model.extra_msa_stack = wrap_for_precision(model.extra_msa_stack, config.precision)
-
 
 def load_models_from_command_line(config, model_device, openfold_checkpoint_path, jax_param_path, output_dir):
     # Create the output directory
@@ -258,7 +275,7 @@ def prep_output(out, batch, feature_dict, feature_processor, config_preset, mult
 
 def relax_protein(config, model_device, unrelaxed_protein, output_directory, output_name, cif_output=False):
     amber_relaxer = relax.AmberRelaxation(
-        use_gpu=(model_device != "cpu"),
+        use_gpu=model_device.startswith("cuda"),
         **config.relax,
     )
 
