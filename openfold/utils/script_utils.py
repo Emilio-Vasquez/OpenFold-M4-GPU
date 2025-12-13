@@ -26,7 +26,7 @@ from openfold.utils.device import get_device
 
 from openfold.model.model import AlphaFold
 from openfold.np import residue_constants, protein
-from openfold.np.relax import relax
+relax = None
 from openfold.utils.import_weights import (
     import_jax_weights_,
     import_openfold_weights_

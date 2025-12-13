@@ -744,17 +744,10 @@ class Rotation:
         else:
             raise ValueError("Both rotations are None")
     
-    def cuda(self) -> Rotation:
-        """
-            Analogous to the cuda() method of torch Tensors.
-
-            Returns:
-                A copy of the Rotation in CUDA memory
-        """
-        # NOTE: On Apple Silicon, CUDA is unavailable. We treat `.cuda()` as
-        # \"move to the best available accelerator\" (MPS > CUDA > CPU).
+    def cuda(self):
+        from openfold.utils.device import get_device
         return self.to(device=get_device())
-def to(self, 
+    def to(self, 
         device: Optional[torch.device] = None, 
         dtype: Optional[torch.dtype] = None
     ) -> Rotation:
@@ -1374,15 +1367,8 @@ class Rigid:
 
         return Rigid(rot_obj, translation)
 
-    def cuda(self) -> Rigid:
-        """
-            Analogous to the cuda() method of torch Tensors.
-
-            Returns:
-                A copy of the Rigid transformation in CUDA memory
-        """
-        # NOTE: On Apple Silicon, CUDA is unavailable. We treat `.cuda()` as
-        # \"move to the best available accelerator\" (MPS > CUDA > CPU).
+    def cuda(self):
+        from openfold.utils.device import get_device
         return self.to(device=get_device())
 def to(self,
         device: Optional[torch.device] = None,
