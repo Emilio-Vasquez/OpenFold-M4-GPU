@@ -28,6 +28,11 @@ def instrument_with_trt_compile(model, config):
     if config.trt.mode is None:
         return
 
+    # TensorRT is NVIDIA/CUDA-only. On macOS (MPS) or CPU-only environments, skip cleanly.
+    if not torch.cuda.is_available():
+        logger.info("TensorRT requested but CUDA is unavailable; skipping TensorRT compilation.")
+        return
+
     if (
         config.globals.use_cuequivariance_attention
         or config.globals.use_cuequivariance_multiplicative_update

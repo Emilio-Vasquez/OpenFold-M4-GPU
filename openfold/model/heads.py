@@ -15,6 +15,7 @@
 
 import torch
 import torch.nn as nn
+from contextlib import nullcontext
 
 from openfold.model.primitives import Linear, LayerNorm
 from openfold.utils.loss import (
@@ -159,14 +160,15 @@ class DistogramHead(nn.Module):
         logits = logits + logits.transpose(-2, -3)
         return logits
     
-    def forward(self, z): 
+    def forward(self, z):
         if(is_fp16_enabled()):
-            with torch.cuda.amp.autocast(enabled=False):
+            # We only need to *disable* autocast here. CUDA autocast context is CUDA-only,
+            # so on MPS/CPU we use a no-op context manager.
+            ctx = torch.cuda.amp.autocast(enabled=False) if z.is_cuda else nullcontext()
+            with ctx:
                 return self._forward(z.float())
         else:
             return self._forward(z)
-
-
 class TMScoreHead(nn.Module):
     """
     For use in computation of TM-score, subsection 1.9.7

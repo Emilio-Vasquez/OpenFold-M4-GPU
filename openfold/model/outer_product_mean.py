@@ -16,6 +16,8 @@
 from functools import partial
 from typing import Optional
 
+from contextlib import nullcontext
+
 import torch
 import torch.nn as nn
 
@@ -152,7 +154,10 @@ class OuterProductMean(nn.Module):
                 inplace_safe: bool = False,
     ) -> torch.Tensor:
         if(is_fp16_enabled()):
-            with torch.cuda.amp.autocast(enabled=False):
+            # We only need to *disable* autocast here. CUDA autocast context is CUDA-only,
+            # so on MPS/CPU we use a no-op context manager.
+            ctx = torch.cuda.amp.autocast(enabled=False) if m.is_cuda else nullcontext()
+            with ctx:
                 return self._forward(m.float(), mask, chunk_size, inplace_safe)
         else:
             return self._forward(m, mask, chunk_size, inplace_safe)

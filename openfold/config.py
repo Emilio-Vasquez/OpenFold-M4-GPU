@@ -14,9 +14,12 @@
 # limitations under the License.
 
 import re
+import sys
 import copy
 import importlib
 import ml_collections as mlc
+
+import torch
 
 
 def set_inf(c, inf):
@@ -80,6 +83,24 @@ def enforce_config_constraints(config):
         not config.model.template.average_templates
     ):
         config.model.template.offload_templates = True
+
+
+    # CUDA-only feature constraints (macOS/MPS and CPU-only environments)
+    # These features rely on NVIDIA CUDA kernels and should not be enabled without CUDA.
+    cuda_available = torch.cuda.is_available()
+
+    if not cuda_available:
+        if config.globals.use_flash:
+            raise ValueError("use_flash requires CUDA (FlashAttention is CUDA-only)")
+        if config.globals.use_deepspeed_evo_attention:
+            raise ValueError("use_deepspeed_evo_attention requires CUDA")
+        if config.globals.use_cuequivariance_attention or config.globals.use_cuequivariance_multiplicative_update:
+            raise ValueError("use_cuequivariance_xxx requires CUDA")
+        if config.trt.mode is not None:
+            raise ValueError("TensorRT requires CUDA, but CUDA is unavailable")
+
+    if sys.platform == "darwin" and config.trt.mode is not None:
+        raise ValueError("TensorRT is not supported on macOS")
 
 
 def model_config(

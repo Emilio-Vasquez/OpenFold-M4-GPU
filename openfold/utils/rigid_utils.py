@@ -744,28 +744,19 @@ class Rotation:
     
     def cuda(self) -> Rotation:
         """
-            Analogous to the cuda() method of torch Tensors
+            Analogous to the cuda() method of torch Tensors.
 
             Returns:
                 A copy of the Rotation in CUDA memory
         """
-        if(self._rot_mats is not None):
-            return Rotation(rot_mats=self._rot_mats.cuda(), quats=None)
-        elif(self._quats is not None):
-            return Rotation(
-                rot_mats=None, 
-                quats=self._quats.cuda(),
-                normalize_quats=False
-            )
-        else:
-            raise ValueError("Both rotations are None")
+        return self.to(device=torch.device("cuda"))
 
     def to(self, 
-        device: Optional[torch.device], 
-        dtype: Optional[torch.dtype]
+        device: Optional[torch.device] = None, 
+        dtype: Optional[torch.dtype] = None
     ) -> Rotation:
         """
-            Analogous to the to() method of torch Tensors
+            Analogous to the to() method of torch Tensors.
 
             Args:
                 device:
@@ -788,7 +779,6 @@ class Rotation:
             )
         else:
             raise ValueError("Both rotations are None")
-
     def detach(self) -> Rotation:
         """
             Returns a copy of the Rotation whose underlying Tensor has been
@@ -1383,9 +1373,29 @@ class Rigid:
 
     def cuda(self) -> Rigid:
         """
-            Moves the transformation object to GPU memory
-            
+            Analogous to the cuda() method of torch Tensors.
+
             Returns:
-                A version of the transformation on GPU
+                A copy of the Rigid transformation in CUDA memory
         """
-        return Rigid(self._rots.cuda(), self._trans.cuda())
+        return self.to(device=torch.device("cuda"))
+
+    def to(self,
+        device: Optional[torch.device] = None,
+        dtype: Optional[torch.dtype] = None,
+    ) -> Rigid:
+        """
+            Analogous to the to() method of torch Tensors.
+
+            Args:
+                device:
+                    A torch device
+                dtype:
+                    A torch dtype
+            Returns:
+                A copy of the Rigid transformation using the new device and dtype
+        """
+        return Rigid(
+            self._rots.to(device=device, dtype=dtype),
+            self._trans.to(device=device, dtype=dtype),
+        )

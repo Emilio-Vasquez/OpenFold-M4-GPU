@@ -46,6 +46,7 @@ from openfold.model.triangular_multiplicative_update import (
 from openfold.utils.checkpointing import checkpoint_blocks, get_checkpoint_fn
 from openfold.utils.chunk_utils import chunk_layer, ChunkSizeTuner
 from openfold.utils.tensor_utils import add
+from openfold.utils.device import empty_cache
 
 
 class MSATransition(nn.Module):
@@ -490,8 +491,9 @@ class EvoformerBlock(MSABlock):
             # m: GPU, z: CPU
             del m, z
             assert (sys.getrefcount(input_tensors[1]) == 2)
+            device = input_tensors[1].device
             input_tensors[1] = input_tensors[1].cpu()
-            torch.cuda.empty_cache()
+            empty_cache(device)
             m, z = input_tensors
 
         # Specifically, column attention is not used in seqemb mode.
@@ -685,8 +687,9 @@ class ExtraMSABlock(MSABlock):
                 # m: GPU, z: CPU
                 del m, z
                 assert (sys.getrefcount(input_tensors[1]) == 2)
+                device = input_tensors[1].device
                 input_tensors[1] = input_tensors[1].cpu()
-                torch.cuda.empty_cache()
+                empty_cache(device)
                 m, z = input_tensors
 
             m = add(m,
@@ -913,7 +916,7 @@ class EvoformerStack(nn.Module):
 
         if(self.clear_cache_between_blocks):
             def block_with_cache_clear(block, *args, **kwargs):
-                torch.cuda.empty_cache()
+                empty_cache(m.device)
                 return block(*args, **kwargs)
 
             blocks = [partial(block_with_cache_clear, b) for b in blocks]
@@ -1150,7 +1153,7 @@ class ExtraMSAStack(nn.Module):
         ]
 
         def clear_cache(b, *args, **kwargs):
-            torch.cuda.empty_cache()
+            empty_cache(m.device)
             return b(*args, **kwargs)
 
         if(self.clear_cache_between_blocks):

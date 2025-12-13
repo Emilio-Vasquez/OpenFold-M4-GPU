@@ -26,6 +26,8 @@ from types import MethodType
 from typing import Any, Dict, List, Sequence, Tuple, Union
 import torch
 
+from openfold.utils.device import get_device, empty_cache
+
 import sys
 
 try:
@@ -51,6 +53,22 @@ lock_sm = threading.Lock()
 if G_LOGGER is not None:
     G_LOGGER.module_severity = G_LOGGER.VERBOSE
     G_LOGGER.use_python_logging_system = True
+
+
+
+def get_trt_device(preferred: str | None = None) -> torch.device:
+    """
+    TensorRT is NVIDIA/CUDA-only. This helper returns a CUDA device if available.
+    Falls back to CPU when CUDA is unavailable (e.g., macOS/MPS).
+    """
+    if preferred:
+        d = torch.device(preferred)
+        if d.type != "cuda":
+            return torch.device("cpu")
+        return d
+    if torch.cuda.is_available():
+        return torch.device("cuda", torch.cuda.current_device())
+    return torch.device("cpu")
 
 
 def trt_to_torch_dtype_dict():
@@ -303,13 +321,14 @@ class TRTEngine:
         return self.tensors
 
 
-def make_tensor(d):
+def make_tensor(d, device=None):
     """
-    Creates a new tensor from d, returns d if d is already a tensor
+    Creates a new tensor from d, returns d if d is already a tensor.
+    NOTE: TensorRT is CUDA-only, so this defaults to a CUDA device when available.
     """
     if isinstance(d, torch.Tensor):
         return d
-    device = device or torch.device("cuda")
+    device = get_trt_device(device)
     return torch.tensor(d, device=device)
 
 
@@ -585,6 +604,8 @@ class TrtCompiler:
             if self.engine is not None:
                 # forward_trt is not thread safe as we do not use per-thread execution contexts
                 with lock_sm:
+                    if not torch.cuda.is_available():
+                        raise RuntimeError("CUDA is required for TensorRT execution")
                     device = torch.cuda.current_device()
                     stream = torch.cuda.Stream(device=device)
                     self.engine.set_inputs(
@@ -617,18 +638,18 @@ class TrtCompiler:
                 raise e
         # fallback path
         if not self.disabled:
-            model.cuda()
+            model.to(get_trt_device())
         ret = self.orig_function(*argv, **kwargs)
         if not self.disabled:
-            model.cpu()
-            torch.cuda.empty_cache()
+            model.to(torch.device("cpu"))
+            empty_cache(get_trt_device())
         return ret
 
     def _onnx_to_trt(self, onnx_path, enable_all_tactics=True):
         """
         Builds TRT engine from ONNX file at onnx_path and saves to self.plan_path
         """
-        torch.cuda.empty_cache()
+        empty_cache(get_trt_device())
         profiles = []
         for profile in self.profiles:
             p = Profile()
@@ -665,9 +686,9 @@ class TrtCompiler:
 
     def move_model_to_cpu(self, model):
         free_mem0, total_mem = torch.cuda.mem_get_info()
-        model.cpu()
+        model.to(torch.device("cpu"))
         # Call empty_cache to release GPU memory
-        torch.cuda.empty_cache()
+        empty_cache(get_trt_device())
         free_mem, total_mem = torch.cuda.mem_get_info()
         self.logger.info(
             f"Deallocated model memory: {(free_mem - free_mem0) / 1024**2:.2f} MB"
@@ -687,7 +708,7 @@ class TrtCompiler:
         export_args = self.export_args
         engine_bytes = None
 
-        torch.cuda.empty_cache()
+        empty_cache(get_trt_device())
 
         if True:
             dbs = self.dynamic_batchsize

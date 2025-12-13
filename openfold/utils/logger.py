@@ -19,11 +19,28 @@ import dllogger as logger
 from dllogger import JSONStreamBackend, StdOutBackend, Verbosity
 import numpy as np
 from pytorch_lightning import Callback
-import torch.cuda.profiler as profiler
+import torch
 
 
 def is_main_process():
     return int(os.getenv("LOCAL_RANK", "0")) == 0
+
+
+# CUDA profiler is optional and CUDA-only. On macOS/MPS or CPU-only environments,
+# importing torch.cuda.profiler may fail; in that case we provide a no-op profiler.
+try:
+    import torch.cuda.profiler as profiler  # type: ignore
+except Exception:
+    class _NoOpProfiler:
+        @staticmethod
+        def start():
+            pass
+
+        @staticmethod
+        def stop():
+            pass
+
+    profiler = _NoOpProfiler()
 
 
 class PerformanceLoggingCallback(Callback):
@@ -32,7 +49,8 @@ class PerformanceLoggingCallback(Callback):
         self.warmup_steps = warmup_steps
         self.global_batch_size = global_batch_size
         self.step = 0
-        self.profile = profile
+        # Only attempt CUDA profiling if CUDA is actually available
+        self.profile = bool(profile and torch.cuda.is_available())
         self.timestamps = []
 
     def do_step(self):

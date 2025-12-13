@@ -22,6 +22,8 @@ import time
 import numpy
 import torch
 
+from openfold.utils.device import get_device
+
 from openfold.model.model import AlphaFold
 from openfold.np import residue_constants, protein
 from openfold.np.relax import relax
@@ -46,6 +48,10 @@ def maybe_enable_trt(config):
     # guard macOS
     if sys.platform == "darwin":
         raise RuntimeError("TensorRT is not supported on macOS.")
+
+    # TensorRT requires CUDA
+    if not torch.cuda.is_available():
+        raise RuntimeError("TensorRT requires CUDA, but CUDA is unavailable.")
 
     # import only if actually needed
     from openfold.utils.tensorrt_utils import instrument_with_trt_compile
@@ -93,6 +99,16 @@ def _accelerate(model, config):
         model.extra_msa_stack = wrap_for_precision(model.extra_msa_stack, config.precision)
 
 def load_models_from_command_line(config, model_device, openfold_checkpoint_path, jax_param_path, output_dir):
+    # Normalize model_device. Accepts torch.device, a string (e.g., 'mps', 'cuda:0'),
+    # 'auto', or None.
+    if isinstance(model_device, torch.device):
+        pass
+    else:
+        if model_device is None or model_device == "auto":
+            model_device = get_device()
+        else:
+            model_device = get_device(str(model_device))
+
     # Create the output directory
 
     multiple_model_mode = count_models_to_evaluate(openfold_checkpoint_path, jax_param_path) > 1
@@ -133,11 +149,11 @@ def load_models_from_command_line(config, model_device, openfold_checkpoint_path
                         path,
                         ckpt_path,
                     )
-                d = torch.load(ckpt_path)
+                d = torch.load(ckpt_path, map_location="cpu")
                 import_openfold_weights_(model=model, state_dict=d["ema"]["params"])
             else:
                 ckpt_path = path
-                d = torch.load(ckpt_path)
+                d = torch.load(ckpt_path, map_location="cpu")
 
                 if "ema" in d:
                     # The public weights have had this done to them already
@@ -274,16 +290,27 @@ def prep_output(out, batch, feature_dict, feature_processor, config_preset, mult
 
 
 def relax_protein(config, model_device, unrelaxed_protein, output_directory, output_name, cif_output=False):
+    # model_device may be a torch.device or a string.
+    if isinstance(model_device, torch.device):
+        model_device_str = str(model_device)
+        model_device_type = model_device.type
+    else:
+        model_device_str = str(model_device)
+        model_device_type = torch.device(model_device_str).type if model_device_str else "cpu"
+
     amber_relaxer = relax.AmberRelaxation(
-        use_gpu=model_device.startswith("cuda"),
+        # OpenMM GPU support here is CUDA-only in typical setups.
+        use_gpu=(model_device_type == "cuda"),
         **config.relax,
     )
 
     t = time.perf_counter()
     visible_devices = os.getenv("CUDA_VISIBLE_DEVICES", default="")
-    if "cuda" in model_device:
-        device_no = model_device.split(":")[-1]
-        os.environ["CUDA_VISIBLE_DEVICES"] = device_no
+    if model_device_type == "cuda":
+        # If a specific CUDA device is requested (e.g., cuda:0), isolate it for OpenMM.
+        if ":" in model_device_str:
+            device_no = model_device_str.split(":")[-1]
+            os.environ["CUDA_VISIBLE_DEVICES"] = device_no
     # the struct_str will contain either a PDB-format or a ModelCIF format string
     struct_str, _, _ = amber_relaxer.process(prot=unrelaxed_protein, cif_output=cif_output)
     os.environ["CUDA_VISIBLE_DEVICES"] = visible_devices
