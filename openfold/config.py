@@ -55,7 +55,7 @@ def enforce_config_constraints(config):
             "globals.use_cuequivariance_attention",
         ),
     ]
-
+    
     for options in mutually_exclusive_bools:
         option_settings = [string_to_setting(o) for o in options]
         if sum(option_settings) > 1:

@@ -118,6 +118,7 @@ def precompute_alignments(tags, seqs, alignment_dir, args):
             logger.info(
                 f"Using precomputed alignments for {tag} at {alignment_dir}..."
             )
+            os.makedirs(local_alignment_dir, exist_ok=True)
 
         # Remove temporary FASTA file
         os.remove(tmp_fasta_path)
@@ -209,7 +210,10 @@ def main(args):
 
     is_multimer = "multimer" in args.config_preset
     is_custom_template = "use_custom_template" in args and args.use_custom_template
-    if is_custom_template:
+    skip_templates = getattr(args, "skip_templates", False)
+    if skip_templates:
+        template_featurizer = None
+    elif is_custom_template:
         template_featurizer = templates.CustomHitFeaturizer(
             mmcif_dir=args.template_mmcif_dir,
             max_template_date="9999-12-31", # just dummy, not used
@@ -463,6 +467,10 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--skip_relaxation", action="store_true", default=False,
+    )
+    parser.add_argument(
+        "--skip_templates", action="store_true", default=False,
+        help="Skip template search/featurization entirely (use empty template features). Useful for smoke tests."
     )
     parser.add_argument(
         "--multimer_ri_gap", type=int, default=200,

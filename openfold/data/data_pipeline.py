@@ -880,17 +880,20 @@ class DataPipeline:
         input_description = input_descs[0]
         num_res = len(input_sequence)
 
-        hits = self._parse_template_hit_files(
-            alignment_dir=alignment_dir,
-            input_sequence=input_sequence,
-            alignment_index=alignment_index,
-        )
+        if self.template_featurizer is None:
+            template_features = empty_template_feats(num_res)
+        else:
+            hits = self._parse_template_hit_files(
+                alignment_dir=alignment_dir,
+                input_sequence=input_sequence,
+                alignment_index=alignment_index,
+            )
+            template_features = make_template_features(
+                input_sequence,
+                hits,
+                self.template_featurizer,
+            )
 
-        template_features = make_template_features(
-            input_sequence,
-            hits,
-            self.template_featurizer,
-        )
 
         sequence_features = make_sequence_features(
             sequence=input_sequence,
@@ -937,16 +940,19 @@ class DataPipeline:
         mmcif_feats = make_mmcif_features(mmcif, chain_id)
 
         input_sequence = mmcif.chain_to_seqres[chain_id]
-        hits = self._parse_template_hit_files(
-            alignment_dir=alignment_dir,
-            input_sequence=input_sequence,
-            alignment_index=alignment_index)
+        if self.template_featurizer is None:
+            template_features = empty_template_feats(len(input_sequence))
+        else:
+            hits = self._parse_template_hit_files(
+                alignment_dir=alignment_dir,
+                input_sequence=input_sequence,
+                alignment_index=alignment_index)
+            template_features = make_template_features(
+                input_sequence,
+                hits,
+                self.template_featurizer
+            )
 
-        template_features = make_template_features(
-            input_sequence,
-            hits,
-            self.template_featurizer
-        )
 
         sequence_embedding_features = {}
         # If using seqemb mode, generate a dummy MSA features using just the sequence
@@ -993,17 +999,20 @@ class DataPipeline:
             is_distillation=is_distillation
         )
 
-        hits = self._parse_template_hit_files(
-            alignment_dir=alignment_dir,
-            input_sequence=input_sequence,
-            alignment_index=alignment_index,
-        )
+        if self.template_featurizer is None:
+            template_features = empty_template_feats(len(input_sequence))
+        else:
+            hits = self._parse_template_hit_files(
+                alignment_dir=alignment_dir,
+                input_sequence=input_sequence,
+                alignment_index=alignment_index,
+            )
+            template_features = make_template_features(
+                input_sequence,
+                hits,
+                self.template_featurizer,
+            )
 
-        template_features = make_template_features(
-            input_sequence,
-            hits,
-            self.template_featurizer,
-        )
 
         sequence_embedding_features = {}
         # If in sequence embedding mode, generate dummy MSA features using just the input sequence
@@ -1131,15 +1140,17 @@ class DataPipeline:
             alignment_dir = os.path.join(
                 super_alignment_dir, desc
             )
-            hits = self._parse_template_hit_files(alignment_dir=alignment_dir,
-                                                  input_sequence=seq,
-                                                  alignment_index=None)
-
-            template_features = make_template_features(
-                seq,
-                hits,
-                self.template_featurizer,
-            )
+            if self.template_featurizer is None:
+                template_features = empty_template_feats(len(seq))
+            else:
+                hits = self._parse_template_hit_files(alignment_dir=alignment_dir,
+                                                      input_sequence=seq,
+                                                      alignment_index=None)
+                template_features = make_template_features(
+                    seq,
+                    hits,
+                    self.template_featurizer,
+                )
             template_feature_list.append(template_features)
 
         template_features = unify_template_features(template_feature_list)
