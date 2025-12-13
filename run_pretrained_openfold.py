@@ -41,6 +41,7 @@ if (
 
 torch.set_grad_enabled(False)
 
+from openfold.utils.device import get_device
 from openfold.config import model_config
 from openfold.data import templates, feature_pipeline, data_pipeline
 from openfold.data.tools import hhsearch, hmmsearch
@@ -48,7 +49,6 @@ from openfold.np import protein
 from openfold.utils.script_utils import (load_models_from_command_line, parse_fasta, run_model,
                                          prep_output, relax_protein)
 from openfold.utils.tensor_utils import tensor_tree_map
-from openfold.utils.device import get_device
 from openfold.utils.trace_utils import (
     pad_feature_dict_seq,
     trace_model_,
@@ -423,8 +423,9 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--model_device", type=str, default="auto",
-        help="""Name of the device on which to run the model. Any valid torch
-             device name is accepted (e.g. "auto", "cpu", "mps", "cuda:0")"""
+        help="""Name of the device on which to run the model. Use "auto" to
+             automatically select the best available device (mps > cuda > cpu).
+             Any valid torch device name is accepted (e.g. "cpu", "mps", "cuda:0")"""
     )
     parser.add_argument(
         "--config_preset", type=str, default="model_1",
@@ -528,12 +529,10 @@ if __name__ == "__main__":
     add_data_args(parser)
     args = parser.parse_args()
 
-    # Normalize device selection. Accepts 'auto' to pick mps/cuda/cpu.
-    if args.model_device is None or args.model_device == "auto":
-        args.model_device = get_device()
-    else:
-        args.model_device = get_device(args.model_device)
-
+    # Resolve device early so the rest of the script consistently uses one backend.
+    # "auto" prefers MPS on macOS, then CUDA, then CPU.
+    resolved_device = get_device(None if args.model_device in (None, 'auto') else args.model_device)
+    args.model_device = str(resolved_device)
 
     if args.jax_param_path is None and args.openfold_checkpoint_path is None:
         args.jax_param_path = os.path.join(
@@ -541,9 +540,9 @@ if __name__ == "__main__":
             "params_" + args.config_preset + ".npz"
         )
 
-    if isinstance(args.model_device, torch.device) and args.model_device.type == "cpu" and torch.backends.mps.is_available():
+    if args.model_device == "cpu" and torch.backends.mps.is_available():
         logging.warning(
             """The model is being run on CPU. Consider specifying 
-            --model_device auto or --model_device mps for better performance"""
+            --model_device for better performance"""
         )
     main(args)

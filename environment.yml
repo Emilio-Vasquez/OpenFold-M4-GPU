@@ -30,7 +30,6 @@ dependencies:
   - bioconda::hhsuite
   - bioconda::kalign2
   - pytorch::pytorch=2.5
-  - pytorch::pytorch-cuda=12.4
   - pip:
       - deepspeed==0.14.5
       - dm-tree==0.1.6

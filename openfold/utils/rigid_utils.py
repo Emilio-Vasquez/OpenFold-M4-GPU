@@ -20,6 +20,8 @@ from typing import Tuple, Any, Sequence, Callable, Optional
 import numpy as np
 import torch
 
+from .device import get_device
+
 
 def rot_matmul(
     a: torch.Tensor, 
@@ -749,9 +751,10 @@ class Rotation:
             Returns:
                 A copy of the Rotation in CUDA memory
         """
-        return self.to(device=torch.device("cuda"))
-
-    def to(self, 
+        # NOTE: On Apple Silicon, CUDA is unavailable. We treat `.cuda()` as
+        # \"move to the best available accelerator\" (MPS > CUDA > CPU).
+        return self.to(device=get_device())
+def to(self, 
         device: Optional[torch.device] = None, 
         dtype: Optional[torch.dtype] = None
     ) -> Rotation:
@@ -1378,9 +1381,10 @@ class Rigid:
             Returns:
                 A copy of the Rigid transformation in CUDA memory
         """
-        return self.to(device=torch.device("cuda"))
-
-    def to(self,
+        # NOTE: On Apple Silicon, CUDA is unavailable. We treat `.cuda()` as
+        # \"move to the best available accelerator\" (MPS > CUDA > CPU).
+        return self.to(device=get_device())
+def to(self,
         device: Optional[torch.device] = None,
         dtype: Optional[torch.dtype] = None,
     ) -> Rigid:
