@@ -15,6 +15,7 @@
 
 import torch
 import torch.nn as nn
+
 from contextlib import nullcontext
 
 from openfold.model.primitives import Linear, LayerNorm
@@ -161,14 +162,23 @@ class DistogramHead(nn.Module):
         return logits
     
     def forward(self, z):
-        if(is_fp16_enabled()):
-            # We only need to *disable* autocast here. CUDA autocast context is CUDA-only,
-            # so on MPS/CPU we use a no-op context manager.
-            ctx = torch.cuda.amp.autocast(enabled=False) if z.is_cuda else nullcontext()
+        if is_fp16_enabled():
+            # Disable autocast for numerically sensitive ops regardless of backend.
+            if z.is_cuda:
+                ctx = torch.cuda.amp.autocast(enabled=False)
+            else:
+                # torch.autocast supports cpu/cuda/mps depending on torch build.
+                try:
+                    ctx = torch.autocast(device_type=z.device.type, enabled=False)
+                except Exception:
+                    ctx = nullcontext()
+
             with ctx:
                 return self._forward(z.float())
-        else:
-            return self._forward(z)
+
+        return self._forward(z)
+
+
 class TMScoreHead(nn.Module):
     """
     For use in computation of TM-score, subsection 1.9.7

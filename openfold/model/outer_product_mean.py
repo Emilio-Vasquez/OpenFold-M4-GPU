@@ -16,11 +16,11 @@
 from functools import partial
 from typing import Optional
 
-from contextlib import nullcontext
-
 import torch
 import torch.nn as nn
 
+
+from contextlib import nullcontext
 from openfold.model.primitives import Linear
 from openfold.utils.chunk_utils import chunk_layer
 from openfold.utils.precision_utils import is_fp16_enabled
@@ -147,18 +147,25 @@ class OuterProductMean(nn.Module):
 
         return outer
 
+
     def forward(self,
                 m: torch.Tensor,
                 mask: Optional[torch.Tensor] = None,
                 chunk_size: Optional[int] = None,
                 inplace_safe: bool = False,
     ) -> torch.Tensor:
-        if(is_fp16_enabled()):
-            # We only need to *disable* autocast here. CUDA autocast context is CUDA-only,
-            # so on MPS/CPU we use a no-op context manager.
-            ctx = torch.cuda.amp.autocast(enabled=False) if m.is_cuda else nullcontext()
+        if is_fp16_enabled():
+            # Disable autocast for numerically sensitive ops regardless of backend.
+            if m.is_cuda:
+                ctx = torch.cuda.amp.autocast(enabled=False)
+            else:
+                try:
+                    ctx = torch.autocast(device_type=m.device.type, enabled=False)
+                except Exception:
+                    ctx = nullcontext()
+
             with ctx:
                 return self._forward(m.float(), mask, chunk_size, inplace_safe)
-        else:
-            return self._forward(m, mask, chunk_size, inplace_safe)
-        
+
+        return self._forward(m, mask, chunk_size, inplace_safe)
+

@@ -19,6 +19,8 @@ from typing import Optional, Callable, List, Tuple
 import numpy as np
 import torch
 import torch.nn as nn
+
+from contextlib import nullcontext
 from scipy.stats import truncnorm
 
 deepspeed_is_installed = importlib.util.find_spec("deepspeed") is not None
@@ -212,14 +214,27 @@ class Linear(nn.Linear):
                 deepspeed.comm.comm.is_initialized()
         )
         if self.precision is not None:
-            with torch.cuda.amp.autocast(enabled=False):
+            # Disable autocast for numerically sensitive ops regardless of backend.
+            if input.is_cuda:
+                ctx = torch.cuda.amp.autocast(enabled=False)
+            else:
+                try:
+                    ctx = torch.autocast(device_type=input.device.type, enabled=False)
+                except Exception:
+                    ctx = nullcontext()
+            with ctx:
                 bias = self.bias.to(dtype=self.precision) if self.bias is not None else None
                 return nn.functional.linear(input.to(dtype=self.precision),
                                             self.weight.to(dtype=self.precision),
                                             bias).to(dtype=d)
 
         if d is torch.bfloat16 and not deepspeed_is_initialized:
-            with torch.amp.autocast('cuda', enabled=False):
+            # Disable autocast to avoid bf16->fp32 promotion differences across backends.
+            try:
+                ctx = torch.autocast(device_type=input.device.type, enabled=False)
+            except Exception:
+                ctx = nullcontext()
+            with ctx:
                 bias = self.bias.to(dtype=d) if self.bias is not None else None
                 return nn.functional.linear(input, self.weight.to(dtype=d), bias)
 
@@ -243,7 +258,12 @@ class LayerNorm(nn.Module):
             deepspeed.comm.comm.is_initialized()
         )
         if d is torch.bfloat16 and not deepspeed_is_initialized:
-            with torch.amp.autocast('cuda', enabled=False):
+            # Disable autocast to avoid bf16->fp32 promotion differences across backends.
+            try:
+                ctx = torch.autocast(device_type=input.device.type, enabled=False)
+            except Exception:
+                ctx = nullcontext()
+            with ctx:
                 out = nn.functional.layer_norm(
                     x, 
                     self.c_in, 
@@ -275,7 +295,12 @@ def softmax_no_cast(t: torch.Tensor, dim: int = -1) -> torch.Tensor:
         deepspeed.comm.comm.is_initialized()
     )
     if d is torch.bfloat16 and not deepspeed_is_initialized:
-        with torch.amp.autocast('cuda', enabled=False):
+        # Disable autocast to avoid implicit casting differences across backends.
+        try:
+            ctx = torch.autocast(device_type=t.device.type, enabled=False)
+        except Exception:
+            ctx = nullcontext()
+        with ctx:
             s = torch.nn.functional.softmax(t, dim=dim)
     else:
         s = torch.nn.functional.softmax(t, dim=dim)

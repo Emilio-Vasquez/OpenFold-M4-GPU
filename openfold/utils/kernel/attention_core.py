@@ -25,6 +25,9 @@ except Exception:
     HAS_ATTN_CORE = False
 
 
+# The custom attention core extension is CUDA-only.
+_KERNEL_CUDA_AVAILABLE = HAS_ATTN_CORE and torch.cuda.is_available()
+
 SUPPORTED_DTYPES = [torch.float32, torch.bfloat16]
 
 
@@ -49,7 +52,7 @@ class AttentionCoreFunction(torch.autograd.Function):
         if(bias_2 is not None):
             attention_logits += bias_2
 
-        USE_KERNEL = HAS_ATTN_CORE and q.is_cuda
+        USE_KERNEL = _KERNEL_CUDA_AVAILABLE and q.is_cuda
 
         if USE_KERNEL:
             attn_core_inplace_cuda.forward_(
@@ -80,7 +83,7 @@ class AttentionCoreFunction(torch.autograd.Function):
             grad_output
         )
 
-        if not (HAS_ATTN_CORE and q.is_cuda):
+        if not (_KERNEL_CUDA_AVAILABLE and q.is_cuda):
             raise RuntimeError("AttentionCoreFunction.backward called without CUDA kernel available")
 
         if(ctx.bias_1_shape is not None):
@@ -127,7 +130,7 @@ def attention_core(q, k, v, bias_1=None, bias_2=None):
     # Only use the custom kernel when:
     # 1) the extension imported successfully
     # 2) the input is actually CUDA
-    if HAS_ATTN_CORE and q.is_cuda:
+    if _KERNEL_CUDA_AVAILABLE and q.is_cuda:
         return AttentionCoreFunction.apply(q, k, v, bias_1, bias_2)
 
     # MPS/CPU fallback: pure torch (autograd does backward)

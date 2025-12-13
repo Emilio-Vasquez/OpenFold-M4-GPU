@@ -177,5 +177,14 @@ class Rigid3Array:
         )
         return cls(rotation, translation)
 
+
+    def to(self, device: torch.device | str) -> Rigid3Array:
+        return self.map_tensor_fn(lambda t: t.to(device))
+
     def cuda(self) -> Rigid3Array:
-        return Rigid3Array.from_tensor_4x4(self.to_tensor_4x4().cuda())
+        # Keep for backwards compatibility, but prefer the best available accelerator.
+        if torch.cuda.is_available():
+            return self.to(torch.device("cuda"))
+        if torch.backends.mps.is_available():
+            return self.to(torch.device("mps"))
+        return self.to(torch.device("cpu"))

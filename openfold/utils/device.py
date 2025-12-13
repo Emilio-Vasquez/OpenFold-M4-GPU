@@ -1,6 +1,7 @@
 # openfold/utils/device.py
 import torch
 
+
 def get_device(preferred: str | None = None) -> torch.device:
     if preferred:
         return torch.device(preferred)
@@ -10,6 +11,7 @@ def get_device(preferred: str | None = None) -> torch.device:
     if torch.cuda.is_available():
         return torch.device("cuda")
     return torch.device("cpu")
+
 
 def empty_cache(device: torch.device):
     if device.type == "cuda":

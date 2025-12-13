@@ -77,6 +77,31 @@ def _add_restraints(
     system.addForce(force)
 
 
+
+def _select_openmm_platform(use_gpu: bool) -> openmm.Platform:
+    """Select an OpenMM compute platform.
+
+    Notes:
+      - OpenMM does not use PyTorch MPS. On macOS, GPU acceleration is typically
+        available via the OpenCL platform (if present). CUDA is available on
+        NVIDIA systems.
+      - If no GPU platform is available, we fall back to CPU.
+    """
+    if not use_gpu:
+        return openmm.Platform.getPlatformByName("CPU")
+
+    # Prefer CUDA when available, otherwise try OpenCL, then CPU.
+    for name in ("CUDA", "OpenCL", "CPU"):
+        try:
+            return openmm.Platform.getPlatformByName(name)
+        except Exception:
+            pass
+
+    # As a last resort, return the first available platform.
+    return openmm.Platform.getPlatform(0)
+
+
+
 def _openmm_minimize(
     pdb_str: str,
     max_iterations: int,
@@ -98,7 +123,7 @@ def _openmm_minimize(
         _add_restraints(system, pdb, stiffness, restraint_set, exclude_residues)
 
     integrator = openmm.LangevinIntegrator(0, 0.01, 0.0)
-    platform = openmm.Platform.getPlatformByName("CUDA" if use_gpu else "CPU")
+    platform = _select_openmm_platform(use_gpu)
     simulation = openmm_app.Simulation(
         pdb.topology, system, integrator, platform
     )

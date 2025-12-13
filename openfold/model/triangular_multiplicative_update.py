@@ -21,6 +21,8 @@ import importlib
 
 import torch
 import torch.nn as nn
+
+from contextlib import nullcontext
 from torch.fx._symbolic_trace import is_fx_tracing
 
 from openfold.model.primitives import Linear, LayerNorm
@@ -544,7 +546,15 @@ class TriangleMultiplicativeUpdate(BaseTriangleMultiplicativeUpdate):
             if a_std != 0. and b_std != 0.:
                 a = a / a.std()
                 b = b / b.std()
-            with torch.cuda.amp.autocast(enabled=False):
+            # Disable autocast for numerically sensitive ops regardless of backend.
+            if a.is_cuda or b.is_cuda:
+                ctx = torch.cuda.amp.autocast(enabled=False)
+            else:
+                try:
+                    ctx = torch.autocast(device_type=a.device.type, enabled=False)
+                except Exception:
+                    ctx = nullcontext()
+            with ctx:
                 x = self._combine_projections(a.float(), b.float())
         else:
             x = self._combine_projections(a, b)
@@ -719,7 +729,15 @@ class FusedTriangleMultiplicativeUpdate(BaseTriangleMultiplicativeUpdate):
             b = b / b.std()
 
         if (is_fp16_enabled()):
-            with torch.cuda.amp.autocast(enabled=False):
+            # Disable autocast for numerically sensitive ops regardless of backend.
+            if a.is_cuda or b.is_cuda:
+                ctx = torch.cuda.amp.autocast(enabled=False)
+            else:
+                try:
+                    ctx = torch.autocast(device_type=a.device.type, enabled=False)
+                except Exception:
+                    ctx = nullcontext()
+            with ctx:
                 x = self._combine_projections(a.float(), b.float())
         else:
             x = self._combine_projections(a, b)
